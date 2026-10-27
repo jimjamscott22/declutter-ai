@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   CheckCircle2,
   Circle,
@@ -22,9 +22,11 @@ import {
   Trophy,
   TrendingUp,
   CheckCheck,
-  RotateCcw
+  RotateCcw,
+  PartyPopper
 } from 'lucide-react';
 import { Hotspot, RoomAnalysisResult, TaskItem } from '../types';
+import { Confetti } from './Confetti';
 
 interface RoomAnalysisViewProps {
   analysis: RoomAnalysisResult;
@@ -49,6 +51,7 @@ export const RoomAnalysisView: React.FC<RoomAnalysisViewProps> = ({
   const [selectedHotspot, setSelectedHotspot] = useState<Hotspot | null>(null);
   const [copiedPlan, setCopiedPlan] = useState<boolean>(false);
   const [taskFilter, setTaskFilter] = useState<'all' | 'pending' | 'completed'>('all');
+  const [showConfetti, setShowConfetti] = useState<boolean>(false);
 
   // Compute total and completed tasks
   const allTasks: TaskItem[] = analysis.declutterPhases.flatMap((p) => p.tasks);
@@ -56,6 +59,18 @@ export const RoomAnalysisView: React.FC<RoomAnalysisViewProps> = ({
   const completedCount = allTasks.filter((t) => completedTasks.has(t.id)).length;
   const remainingCount = totalTasks - completedCount;
   const progressPercent = totalTasks > 0 ? Math.round((completedCount / totalTasks) * 100) : 0;
+
+  // Track previous completed count to detect when all tasks become complete
+  const prevCompletedCountRef = useRef<number>(completedCount);
+
+  // Conditional check on completedTasks count:
+  // When completedTasks count reaches totalTasks (and totalTasks > 0), trigger the confetti celebration animation!
+  useEffect(() => {
+    if (totalTasks > 0 && completedCount === totalTasks && prevCompletedCountRef.current < totalTasks) {
+      setShowConfetti(true);
+    }
+    prevCompletedCountRef.current = completedCount;
+  }, [completedCount, totalTasks]);
 
   // Compute estimated remaining time
   const remainingMinutes = allTasks
@@ -135,7 +150,10 @@ ${analysis.dailyMaintenanceHabit}
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 relative">
+      {/* Confetti Celebration Overlay */}
+      <Confetti active={showConfetti} onComplete={() => setShowConfetti(false)} />
+
       {/* Top Banner & Overview */}
       <div className="mb-6 rounded-2xl border border-stone-200/80 bg-white p-5 shadow-xs dark:border-stone-800 dark:bg-stone-900 sm:p-6">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
@@ -283,11 +301,23 @@ ${analysis.dailyMaintenanceHabit}
             </div>
 
             {/* Dynamic Status / Motivation Banner */}
-            <div className={`mt-3.5 flex items-center gap-2.5 rounded-xl border p-2.5 sm:p-3 text-xs ${statusInfo.bgColor}`}>
-              <Sparkles className={`h-4 w-4 shrink-0 ${statusInfo.color}`} />
-              <p className={`font-medium ${statusInfo.color}`}>
-                {statusInfo.message}
-              </p>
+            <div className={`mt-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border p-2.5 sm:p-3 text-xs ${statusInfo.bgColor}`}>
+              <div className="flex items-center gap-2.5">
+                <Sparkles className={`h-4 w-4 shrink-0 ${statusInfo.color}`} />
+                <p className={`font-medium ${statusInfo.color}`}>
+                  {statusInfo.message}
+                </p>
+              </div>
+              {progressPercent === 100 && (
+                <button
+                  type="button"
+                  onClick={() => setShowConfetti(true)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 transition active:scale-95 shrink-0 self-start sm:self-auto"
+                >
+                  <PartyPopper className="h-3.5 w-3.5" />
+                  <span>Replay Confetti</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
