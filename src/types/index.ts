@@ -59,15 +59,27 @@ export type ChatRole = 'architect' | 'coach' | 'sprint';
 
 export type GeminiModelId = 'gemini-4-hydrogen' | 'gemini-helium' | 'gemini-3.5-flash-lite';
 
-export interface GeminiModelOption {
-  id: GeminiModelId;
+export type LocalProviderId = 'local:lm-studio' | 'local:ollama';
+
+export type AIModelId = GeminiModelId | LocalProviderId;
+
+export type ModelProviderKind = 'gemini' | 'local';
+
+export interface AIModelOption {
+  id: AIModelId;
+  provider: ModelProviderKind;
   name: string;
   fullName: string;
   badge: string;
   description: string;
+  defaultLocalModel?: string;
 }
 
-export type ChatModel = GeminiModelId;
+export type GeminiModelOption = AIModelOption;
+
+export type LocalModelNames = Record<LocalProviderId, string>;
+
+export type ChatModel = string;
 
 export interface ChatMessage {
   id: string;

@@ -51,15 +51,17 @@ The frontend is a React single-page application. An Express server handles Gemin
 
 ### AI assistants and productivity tools
 
-Use the **Gemini model switcher** in the top bar (to the left of **Speed Triage**) to choose between three free personal-account Gemini models:
+Use the **AI model switcher** in the top bar (to the left of **Speed Triage**) to choose between free personal-account Gemini models or local inference via **LM Studio** or **Ollama**:
 
-| Switcher label | Model ID | Best for |
+| Switcher label | Model / Provider ID | Best for |
 | --- | --- | --- |
-| **Hydrogen** (default) | `gemini-4-hydrogen` | Most recent free-tier model for room vision & detailed planning |
-| **Helium** | `gemini-helium` | Balanced, fast Flash model for everyday organizing & chat |
-| **Flash 3.5-Lite** | `gemini-3.5-flash-lite` | Ultra-lightweight model for rapid item triage & quick tips |
+| **Hydrogen** (default) | `gemini-4-hydrogen` | Most recent free-tier Gemini model for room vision & detailed planning |
+| **Helium** | `gemini-helium` | Balanced, fast Gemini Flash model for everyday organizing & chat |
+| **Flash 3.5-Lite** | `gemini-3.5-flash-lite` | Ultra-lightweight Gemini model for rapid item triage & quick tips |
+| **LM Studio** | `local:lm-studio` | Local OpenAI-compatible inference via LM Studio (`http://127.0.0.1:1234/v1`) |
+| **Ollama** | `local:ollama` | Local OpenAI-compatible inference via Ollama (`http://127.0.0.1:11434/v1`) |
 
-Your selected model applies across room photo analysis (`/api/analyze-room`), multi-role chat (`/api/chat`), and Speed Triage (`/api/quick-triage`), and is validated against the free-tier allowlist on the server.
+Your selected model applies across room photo analysis (`/api/analyze-room`), multi-role chat (`/api/chat`), and Speed Triage (`/api/quick-triage`). For room photo analysis with local inference, load a vision-capable model such as `gemma3`, `qwen2.5vl`, or `llama3.2-vision`.
 
 | Assistant/tool | Purpose |
 | --- | --- |
@@ -142,13 +144,17 @@ The response should include `status`, `hasApiKey`, and `timestamp`. `hasApiKey: 
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `GEMINI_API_KEY` | None | Server-side Gemini credential required for AI functionality. |
+| `GEMINI_API_KEY` | None | Server-side Gemini credential required for Gemini cloud models. |
+| `LM_STUDIO_BASE_URL` | `http://127.0.0.1:1234/v1` | Server-side OpenAI-compatible base URL for LM Studio local inference. |
+| `LM_STUDIO_MODEL` | Auto-detected | Optional default LM Studio model ID when none is chosen in the UI. |
+| `OLLAMA_BASE_URL` | `http://127.0.0.1:11434/v1` | Server-side OpenAI-compatible base URL for Ollama local inference. |
+| `OLLAMA_MODEL` | Auto-detected | Optional default Ollama model ID (e.g., `gemma3`, `qwen2.5vl`) when none is chosen in the UI. |
 | `PORT` | `3000` | Port used by Express. |
 | `HOST` | `127.0.0.1` | Listening address. Loopback is suitable for Tailscale Serve; use `0.0.0.0` only when intentionally allowing direct IPv4 LAN access. |
 | `NODE_ENV` | Development behavior unless exactly `production` | Selects Vite middleware or static serving from `dist/`. |
 | `DISABLE_HMR` | HMR enabled unless exactly `true` | Disables Vite hot-module replacement and file watching when set to `true`. |
 
-The supported free-tier Gemini models (`gemini-4-hydrogen`, `gemini-helium`, and `gemini-3.5-flash-lite`) are configured in `src/data/models.ts` and validated by an allowlist in `server.ts`. Users can switch between them at runtime from the top bar.
+The supported free-tier Gemini models (`gemini-4-hydrogen`, `gemini-helium`, and `gemini-3.5-flash-lite`) and local inference providers (`local:lm-studio`, `local:ollama`) are configured in `src/data/models.ts` and validated on the server. Local server URLs are read strictly from server environment variables (`LM_STUDIO_BASE_URL` / `OLLAMA_BASE_URL`), never from client requests.
 
 The server defaults to loopback (`127.0.0.1`), so direct connections from other machines are disabled. Setting `HOST=0.0.0.0` exposes it on all IPv4 interfaces, subject to firewall rules. This includes unauthenticated AI endpoints; do not expose a development instance with a paid API key to an untrusted network.
 
@@ -238,6 +244,10 @@ Returns configuration presence and a timestamp:
 ```
 
 This endpoint does not make a Gemini request.
+
+### `GET /api/local-models?provider=lm-studio|ollama`
+
+Checks the server-configured LM Studio or Ollama endpoint (`LM_STUDIO_BASE_URL` / `OLLAMA_BASE_URL`) and returns available local model IDs for the top-bar switcher dropdown.
 
 ### `POST /api/analyze-room`
 
@@ -348,7 +358,8 @@ Do not upload sensitive photos or personal information without considering the A
 
 | Data | Current behavior |
 | --- | --- |
-| Selected Gemini model | Persisted in `localStorage` under `declutter_selected_model` (defaults to `gemini-4-hydrogen`). |
+| Selected AI model / provider | Persisted in `localStorage` under `declutter_selected_model` (defaults to `gemini-4-hydrogen`). |
+| Local model IDs | Persisted in `localStorage` under `declutter_local_model_names` for LM Studio and Ollama. |
 | Completed task IDs | Persisted in `localStorage` under `declutter_completed_tasks`; not scoped to a room or analysis. |
 | Photo and active analysis | React memory only; lost on reload. |
 | Chat history | React memory only; closing chat or starting a new scan does not reset it. |

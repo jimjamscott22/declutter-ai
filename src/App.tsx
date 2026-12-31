@@ -5,20 +5,23 @@ import { RoomAnalysisView } from './components/RoomAnalysisView';
 import { DeclutterChatbot } from './components/DeclutterChatbot';
 import { QuickTriageModal } from './components/QuickTriageModal';
 import { SprintTimerModal } from './components/SprintTimerModal';
-import { GeminiModelId, RoomAnalysisResult } from './types';
+import { AIModelId, LocalModelNames, LocalProviderId, RoomAnalysisResult } from './types';
 import { DEMO_ANALYSIS_PRESETS } from './data/sampleRooms';
 import {
   DEFAULT_GEMINI_MODEL,
+  DEFAULT_LOCAL_MODEL_NAMES,
   GEMINI_MODEL_STORAGE_KEY,
-  getGeminiModelOption,
-  isValidGeminiModel,
+  LOCAL_MODEL_NAMES_STORAGE_KEY,
+  formatActiveModelLabel,
+  isLocalProviderModel,
+  isValidAIModel,
 } from './data/models';
 import { MessageSquare, AlertCircle } from 'lucide-react';
 
-function loadInitialModel(): GeminiModelId {
+function loadInitialModel(): AIModelId {
   try {
     const saved = localStorage.getItem(GEMINI_MODEL_STORAGE_KEY);
-    if (isValidGeminiModel(saved)) {
+    if (isValidAIModel(saved)) {
       return saved;
     }
   } catch (e) {
@@ -27,8 +30,31 @@ function loadInitialModel(): GeminiModelId {
   return DEFAULT_GEMINI_MODEL;
 }
 
+function loadInitialLocalModelNames(): LocalModelNames {
+  try {
+    const saved = localStorage.getItem(LOCAL_MODEL_NAMES_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed && typeof parsed === 'object') {
+        return {
+          'local:lm-studio':
+            typeof parsed['local:lm-studio'] === 'string' ? parsed['local:lm-studio'] : '',
+          'local:ollama':
+            typeof parsed['local:ollama'] === 'string' ? parsed['local:ollama'] : '',
+        };
+      }
+    }
+  } catch (e) {
+    console.warn('LocalStorage error:', e);
+  }
+  return { ...DEFAULT_LOCAL_MODEL_NAMES };
+}
+
 export default function App() {
-  const [selectedModel, setSelectedModel] = useState<GeminiModelId>(loadInitialModel);
+  const [selectedModel, setSelectedModel] = useState<AIModelId>(loadInitialModel);
+  const [localModelNames, setLocalModelNames] = useState<LocalModelNames>(
+    loadInitialLocalModelNames
+  );
   const [activeAnalysis, setActiveAnalysis] = useState<RoomAnalysisResult | null>(null);
   const [activeImageUrl, setActiveImageUrl] = useState<string | null>(null);
   const [activeImageBase64, setActiveImageBase64] = useState<string | null>(null);
@@ -43,15 +69,30 @@ export default function App() {
   const [isTimerOpen, setIsTimerOpen] = useState<boolean>(false);
   const [isQuickTriageOpen, setIsQuickTriageOpen] = useState<boolean>(false);
 
-  const activeModelOption = getGeminiModelOption(selectedModel);
+  const activeLocalModelName = isLocalProviderModel(selectedModel)
+    ? localModelNames[selectedModel]
+    : undefined;
+  const activeModelLabel = formatActiveModelLabel(selectedModel, activeLocalModelName);
 
-  const handleSelectModel = (model: GeminiModelId) => {
+  const handleSelectModel = (model: AIModelId) => {
     setSelectedModel(model);
     try {
       localStorage.setItem(GEMINI_MODEL_STORAGE_KEY, model);
     } catch (e) {
       console.warn('LocalStorage error:', e);
     }
+  };
+
+  const handleChangeLocalModelName = (provider: LocalProviderId, modelName: string) => {
+    setLocalModelNames((prev) => {
+      const next = { ...prev, [provider]: modelName };
+      try {
+        localStorage.setItem(LOCAL_MODEL_NAMES_STORAGE_KEY, JSON.stringify(next));
+      } catch (e) {
+        console.warn('LocalStorage error:', e);
+      }
+      return next;
+    });
   };
 
   // Restore completed tasks from localStorage if available
@@ -94,7 +135,7 @@ export default function App() {
   }) => {
     setIsAnalyzing(true);
     setErrorMessage(null);
-    setAnalysisStep(`Initiating ${activeModelOption.fullName} image understanding engine...`);
+    setAnalysisStep(`Initiating ${activeModelLabel} image understanding engine...`);
 
     try {
       // Advance step indicator for smooth user feedback
@@ -116,6 +157,9 @@ export default function App() {
           priority: payload.priority,
           goal: payload.goal,
           model: selectedModel,
+          ...(activeLocalModelName?.trim()
+            ? { localModelName: activeLocalModelName.trim() }
+            : {}),
         }),
       });
 
@@ -131,7 +175,7 @@ export default function App() {
           setActiveImageUrl(payload.imageUrl);
           setActiveImageBase64(payload.imageBase64);
           setActiveImageMimeType(payload.mimeType);
-          setErrorMessage('Note: Displaying verified sample analysis due to API key or quota limit.');
+          setErrorMessage('Note: Displaying verified sample analysis due to model or server availability.');
           return;
         }
         throw new Error(errorData.error || `Analysis failed with status ${response.status}`);
@@ -159,7 +203,7 @@ export default function App() {
         const rawMsg = err.message || '';
         if (rawMsg.includes('429') || rawMsg.includes('quota') || rawMsg.includes('RESOURCE_EXHAUSTED')) {
           setErrorMessage(
-            `${activeModelOption.fullName} free-tier quota is currently exhausted. Try switching to another Gemini model in the top bar.`
+            `${activeModelLabel} quota is currently exhausted. Try switching to another model in the top bar.`
           );
         } else {
           setErrorMessage(`Could not analyze room photo: ${rawMsg}. Please try again.`);
@@ -193,6 +237,8 @@ export default function App() {
         totalTasksCount={totalTasksCount}
         selectedModel={selectedModel}
         onSelectModel={handleSelectModel}
+        localModelNames={localModelNames}
+        onChangeLocalModelName={handleChangeLocalModelName}
       />
 
       {errorMessage && (
@@ -219,6 +265,7 @@ export default function App() {
             isAnalyzing={isAnalyzing}
             analysisStep={analysisStep}
             selectedModel={selectedModel}
+            localModelName={activeLocalModelName}
           />
         ) : (
           <RoomAnalysisView
@@ -255,6 +302,7 @@ export default function App() {
         imageBase64={activeImageBase64}
         imageMimeType={activeImageMimeType}
         selectedModel={selectedModel}
+        localModelName={activeLocalModelName}
       />
 
       {/* Quick Triage Modal */}
@@ -262,6 +310,7 @@ export default function App() {
         isOpen={isQuickTriageOpen}
         onClose={() => setIsQuickTriageOpen(false)}
         selectedModel={selectedModel}
+        localModelName={activeLocalModelName}
       />
 
       {/* Sprint Timer Modal */}
@@ -274,7 +323,7 @@ export default function App() {
       <footer className="border-t border-stone-200/80 bg-white/60 py-6 text-center text-xs text-stone-500 dark:border-stone-800 dark:bg-stone-900/40">
         <div className="mx-auto max-w-7xl px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
           <p>
-            DeclutterAI • AI Room Organization Powered by {activeModelOption.fullName}
+            DeclutterAI • AI Room Organization Powered by {activeModelLabel}
           </p>
           <div className="flex items-center gap-4 text-[11px] text-stone-400">
             <span>Spatial Hotspot Mapping</span>

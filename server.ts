@@ -4,6 +4,18 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
+import {
+  LocalInferenceError,
+  LOCAL_PROVIDER_CONFIGS,
+  OpenAIChatMessage,
+  callLocalChatCompletion,
+  discoverLocalModels,
+  extractJsonObject,
+  getLocalProviderBySlug,
+  isLocalProviderKey,
+  normalizeRoomAnalysisResult,
+  sanitizeImageMimeType,
+} from './server/localInference';
 
 dotenv.config();
 
@@ -54,14 +66,43 @@ app.get('/api/health', (_req: Request, res: Response) => {
   });
 });
 
-// Image Analysis with selected free-tier Gemini model
+// Local inference model discovery (LM Studio / Ollama via server-configured URLs only)
+app.get('/api/local-models', async (req: Request, res: Response) => {
+  try {
+    const provider = getLocalProviderBySlug(req.query.provider);
+    if (!provider) {
+      return res.status(400).json({
+        error: 'Valid provider query parameter is required ("lm-studio" or "ollama").',
+      });
+    }
+    const discovery = await discoverLocalModels(provider);
+    return res.json(discovery);
+  } catch (err: any) {
+    const statusCode = err instanceof LocalInferenceError ? err.statusCode : 500;
+    return res.status(statusCode).json({
+      error: err.message || 'Failed to inspect local inference server.',
+    });
+  }
+});
+
+// Image Analysis with selected free-tier Gemini model or local LM Studio / Ollama model
 app.post('/api/analyze-room', async (req: Request, res: Response) => {
   try {
-    const { imageBase64, mimeType = 'image/jpeg', roomType, priority, goal, model } = req.body;
+    const {
+      imageBase64,
+      mimeType = 'image/jpeg',
+      roomType,
+      priority,
+      goal,
+      model,
+      localModelName,
+    } = req.body;
 
     if (!imageBase64) {
       return res.status(400).json({ error: 'imageBase64 is required.' });
     }
+
+    const safeMimeType = sanitizeImageMimeType(mimeType);
 
     // Clean base64 string if data URI was passed
     const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
@@ -193,13 +234,92 @@ You provide structured, warm, highly tactical, and non-judgmental room organizat
       },
     };
 
+    if (isLocalProviderKey(model)) {
+      const localJsonPrompt = `${promptText}
+
+Return ONLY a valid JSON object matching this exact structure (no markdown commentary):
+{
+  "roomType": "string",
+  "roomSummary": "string",
+  "clutterScore": 1-100,
+  "calmnessRating": "string",
+  "estimatedTimeMinutes": number,
+  "hotspots": [
+    {
+      "id": "string",
+      "name": "string",
+      "severity": "low" | "medium" | "high" | "critical",
+      "description": "string",
+      "primaryItems": ["string"],
+      "quickFix": "string",
+      "approxLocation": "string",
+      "coordinates": { "x": 0-100, "y": 0-100 }
+    }
+  ],
+  "declutterPhases": [
+    {
+      "phaseNumber": number,
+      "phaseTitle": "string",
+      "goal": "string",
+      "tasks": [
+        { "id": "string", "action": "string", "tips": "string", "estimatedMinutes": number }
+      ]
+    }
+  ],
+  "triageMatrix": {
+    "keep": ["string"],
+    "donateOrSell": ["string"],
+    "recycleOrTrash": ["string"],
+    "relocate": ["string"]
+  },
+  "recommendedStorageSolutions": [
+    {
+      "category": "string",
+      "recommendation": "string",
+      "whyItHelps": "string",
+      "budgetFriendlyDiyAlt": "string"
+    }
+  ],
+  "dailyMaintenanceHabit": "string",
+  "motivationalSummary": "string"
+}`;
+
+      const { text, modelUsed } = await callLocalChatCompletion({
+        providerKey: model,
+        requestedModelName: localModelName,
+        jsonMode: true,
+        messages: [
+          {
+            role: 'system',
+            content: requestConfig.systemInstruction,
+          },
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'image_url',
+                image_url: { url: `data:${safeMimeType};base64,${cleanBase64}` },
+              },
+              {
+                type: 'text',
+                text: localJsonPrompt,
+              },
+            ],
+          },
+        ],
+      });
+
+      const parsed = normalizeRoomAnalysisResult(extractJsonObject(text), roomType);
+      return res.json({ result: parsed, modelUsed });
+    }
+
     const requestContents = [
       {
         role: 'user',
         parts: [
           {
             inlineData: {
-              mimeType,
+              mimeType: safeMimeType,
               data: cleanBase64,
             },
           },
@@ -226,20 +346,22 @@ You provide structured, warm, highly tactical, and non-judgmental room organizat
     return res.json({ result: parsed, modelUsed });
   } catch (err: any) {
     console.error('Error in /api/analyze-room:', err);
-    return res.status(500).json({
+    const statusCode = err instanceof LocalInferenceError ? err.statusCode : 500;
+    return res.status(statusCode).json({
       error: err.message || 'Failed to analyze room photo.',
-      details: err.toString(),
     });
   }
 });
 
-// Multi-turn Gemini Chat with Role System Instructions
-// Supports user-selected free-tier models: gemini-4-hydrogen, gemini-helium, gemini-3.5-flash-lite
+// Multi-turn Chat with Role System Instructions
+// Supports free-tier Gemini models (gemini-4-hydrogen, gemini-helium, gemini-3.5-flash-lite)
+// and local OpenAI-compatible inference (local:lm-studio, local:ollama)
 app.post('/api/chat', async (req: Request, res: Response) => {
   try {
     const {
       messages = [],
       model,
+      localModelName,
       role = 'coach',
       roomContext,
       imageBase64,
@@ -250,10 +372,15 @@ app.post('/api/chat', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Messages array is required.' });
     }
 
-    // Resolve against the free-tier allowlist
+    const safeMimeType = sanitizeImageMimeType(mimeType);
+    const isLocal = isLocalProviderKey(model);
+
+    // Resolve against the free-tier Gemini allowlist when not using local inference
     const fallbackModel = role === 'sprint' ? 'gemini-3.5-flash-lite' : DEFAULT_MODEL;
-    const selectedModel = resolveModel(model, fallbackModel);
-    const modelLabel = MODEL_LABELS[selectedModel] || selectedModel;
+    const selectedModel = isLocal ? model : resolveModel(model, fallbackModel);
+    const modelLabel = isLocal
+      ? `${LOCAL_PROVIDER_CONFIGS[model].label} (Local)`
+      : MODEL_LABELS[selectedModel] || selectedModel;
 
     // Role-specific System Instructions
     let systemInstruction = '';
@@ -275,12 +402,50 @@ Provide encouraging, structured, step-by-step guidance that feels achievable, wa
 ${roomContext ? `Current Room Context: Type: ${roomContext.roomType}, Clutter Score: ${roomContext.clutterScore}/100, Summary: ${roomContext.roomSummary}` : ''}`;
     }
 
+    const cleanBase64 = imageBase64 ? imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '') : null;
+
+    if (isLocal) {
+      const localMessages: OpenAIChatMessage[] = [
+        { role: 'system', content: systemInstruction },
+      ];
+      let imageAttached = false;
+
+      for (const msg of messages) {
+        const msgRole = msg.role === 'assistant' ? 'assistant' : 'user';
+        const contentText = typeof msg.content === 'string' ? msg.content : '';
+        if (!imageAttached && cleanBase64 && msgRole === 'user') {
+          localMessages.push({
+            role: 'user',
+            content: [
+              {
+                type: 'image_url',
+                image_url: { url: `data:${safeMimeType};base64,${cleanBase64}` },
+              },
+              { type: 'text', text: contentText },
+            ],
+          });
+          imageAttached = true;
+        } else {
+          localMessages.push({ role: msgRole, content: contentText });
+        }
+      }
+
+      const { text, modelUsed } = await callLocalChatCompletion({
+        providerKey: model,
+        requestedModelName: localModelName,
+        messages: localMessages,
+      });
+
+      return res.json({
+        reply: text,
+        modelUsed,
+        roleUsed: role,
+      });
+    }
+
     // Format conversation history for Gemini API
     const contents: any[] = [];
-
-    // If an image is provided and this is part of the context, attach to the first user turn
     let imageAttached = false;
-    const cleanBase64 = imageBase64 ? imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '') : null;
 
     for (let i = 0; i < messages.length; i++) {
       const msg = messages[i];
@@ -290,7 +455,7 @@ ${roomContext ? `Current Room Context: Type: ${roomContext.roomType}, Clutter Sc
       if (!imageAttached && cleanBase64 && roleMapped === 'user') {
         parts.push({
           inlineData: {
-            mimeType,
+            mimeType: safeMimeType,
             data: cleanBase64,
           },
         });
@@ -324,29 +489,58 @@ ${roomContext ? `Current Room Context: Type: ${roomContext.roomType}, Clutter Sc
     });
   } catch (err: any) {
     console.error('Error in /api/chat:', err);
-    return res.status(500).json({
+    const statusCode = err instanceof LocalInferenceError ? err.statusCode : 500;
+    return res.status(statusCode).json({
       error: err.message || 'Failed to generate chat response.',
-      details: err.toString(),
     });
   }
 });
 
-// Rapid 1-question Triage endpoint using selected free-tier Gemini model
+// Rapid 1-question Triage endpoint using selected free-tier Gemini model or local LM Studio / Ollama model
 app.post('/api/quick-triage', async (req: Request, res: Response) => {
   try {
-    const { itemDescription, itemAge, frequencyOfUse, emotionalAttachment, model } = req.body;
-    const modelUsed = resolveModel(model, 'gemini-3.5-flash-lite');
+    const {
+      itemDescription,
+      itemAge,
+      frequencyOfUse,
+      emotionalAttachment,
+      model,
+      localModelName,
+    } = req.body;
 
-    const response = await ai.models.generateContent({
-      model: modelUsed,
-      contents: `Quick declutter triage verdict for item: "${itemDescription}".
+    const triagePrompt = `Quick declutter triage verdict for item: "${itemDescription}".
 Details: Last used: ${frequencyOfUse || 'Unknown'}, Age: ${itemAge || 'Unknown'}, Emotional attachment: ${emotionalAttachment || 'Low/Medium'}.
 Give:
 1. Verdict: KEEP, DONATE, RECYCLE/TRASH, or RELOCATE.
 2. 1-sentence crisp rationale.
-3. Next immediate step (under 10 seconds).`,
+3. Next immediate step (under 10 seconds).`;
+
+    const triageSystemInstruction =
+      'You are an ultra-fast declutter triage referee. Deliver instant, crisp verdicts.';
+
+    if (isLocalProviderKey(model)) {
+      const { text, modelUsed } = await callLocalChatCompletion({
+        providerKey: model,
+        requestedModelName: localModelName,
+        messages: [
+          { role: 'system', content: triageSystemInstruction },
+          { role: 'user', content: triagePrompt },
+        ],
+      });
+
+      return res.json({
+        verdict: text || 'Keep if it brings daily utility or genuine joy; otherwise donate.',
+        modelUsed,
+      });
+    }
+
+    const modelUsed = resolveModel(model, 'gemini-3.5-flash-lite');
+
+    const response = await ai.models.generateContent({
+      model: modelUsed,
+      contents: triagePrompt,
       config: {
-        systemInstruction: 'You are an ultra-fast declutter triage referee. Deliver instant, crisp verdicts.',
+        systemInstruction: triageSystemInstruction,
       },
     });
 
@@ -356,7 +550,8 @@ Give:
     });
   } catch (err: any) {
     console.error('Error in /api/quick-triage:', err);
-    return res.status(500).json({ error: err.message });
+    const statusCode = err instanceof LocalInferenceError ? err.statusCode : 500;
+    return res.status(statusCode).json({ error: err.message });
   }
 });
 

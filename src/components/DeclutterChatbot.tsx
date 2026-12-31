@@ -15,8 +15,8 @@ import {
   ChevronDown,
   Info
 } from 'lucide-react';
-import { ChatMessage, ChatRole, GeminiModelId, RoomAnalysisResult } from '../types';
-import { DEFAULT_GEMINI_MODEL, getGeminiModelOption } from '../data/models';
+import { AIModelId, ChatMessage, ChatRole, RoomAnalysisResult } from '../types';
+import { DEFAULT_GEMINI_MODEL, formatActiveModelLabel, getAIModelOption } from '../data/models';
 
 interface DeclutterChatbotProps {
   isOpen: boolean;
@@ -24,7 +24,8 @@ interface DeclutterChatbotProps {
   roomContext: RoomAnalysisResult | null;
   imageBase64: string | null;
   imageMimeType: string | null;
-  selectedModel?: GeminiModelId;
+  selectedModel?: AIModelId;
+  localModelName?: string;
 }
 
 export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
@@ -34,6 +35,7 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
   imageBase64,
   imageMimeType,
   selectedModel = DEFAULT_GEMINI_MODEL,
+  localModelName,
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState<string>('');
@@ -43,7 +45,14 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const activeModelOption = getGeminiModelOption(selectedModel);
+  const activeModelOption = getAIModelOption(selectedModel);
+  const activeModelLabel = formatActiveModelLabel(selectedModel, localModelName);
+  const activeDisplayId =
+    activeModelOption.provider === 'local'
+      ? localModelName?.trim()
+        ? `${activeModelOption.name}: ${localModelName.trim()}`
+        : activeModelOption.name
+      : selectedModel;
 
   // Initial welcome message tailored to the current room
   useEffect(() => {
@@ -100,6 +109,7 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
             content: m.content,
           })),
           model: activeModel,
+          ...(localModelName?.trim() ? { localModelName: localModelName.trim() } : {}),
           role: selectedRole,
           roomContext: roomContext
             ? {
@@ -125,7 +135,7 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
         role: 'assistant',
         content: data.reply || "I've analyzed your question and am ready for next steps.",
         timestamp: Date.now(),
-        modelUsed: data.modelUsed || activeModel,
+        modelUsed: data.modelUsed || activeDisplayId,
         roleUsed: data.roleUsed || selectedRole,
       };
 
@@ -135,9 +145,9 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
       const errorMessage: ChatMessage = {
         id: `err-${Date.now()}`,
         role: 'assistant',
-        content: `I ran into an issue connecting to Gemini: ${err.message}. Please try again or switch to another Gemini model in the top bar.`,
+        content: `I ran into an issue connecting to ${activeModelLabel}: ${err.message}. Please try again or switch to another model in the top bar.`,
         timestamp: Date.now(),
-        modelUsed: selectedModel,
+        modelUsed: activeDisplayId,
         roleUsed: selectedRole,
       };
       setMessages([...newHistory, errorMessage]);
@@ -161,13 +171,13 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
         role: 'assistant',
         content: `Conversation reset. I am ready as your **${
           selectedRole === 'architect'
-            ? `Master Space Architect (${activeModelOption.fullName})`
+            ? `Master Space Architect (${activeModelLabel})`
             : selectedRole === 'sprint'
-            ? `5-Minute Sprint Organizer (${activeModelOption.fullName})`
-            : `Mindful Declutter Coach (${activeModelOption.fullName})`
+            ? `5-Minute Sprint Organizer (${activeModelLabel})`
+            : `Mindful Declutter Coach (${activeModelLabel})`
         }**. What would you like help with?`,
         timestamp: Date.now(),
-        modelUsed: selectedModel,
+        modelUsed: activeDisplayId,
         roleUsed: selectedRole,
       },
     ]);
@@ -200,8 +210,8 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
               <h3 className="text-xs font-bold text-stone-900 dark:text-stone-100">
                 DeclutterAI Multi-Role Chat
               </h3>
-              <span className="rounded-md bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold text-stone-600 dark:bg-stone-800 dark:text-stone-300">
-                {selectedModel}
+              <span className="rounded-md bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold text-stone-600 dark:bg-stone-800 dark:text-stone-300 max-w-[150px] truncate">
+                {activeDisplayId}
               </span>
             </div>
             <p className="text-[11px] text-stone-500 dark:text-stone-400">
@@ -359,7 +369,7 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
                 <div className="h-2 w-2 rounded-full bg-teal-500 animate-bounce [animation-delay:0.2s]" />
                 <div className="h-2 w-2 rounded-full bg-teal-500 animate-bounce [animation-delay:0.4s]" />
                 <span className="ml-1 text-[11px] font-medium text-stone-400">
-                  Thinking with {selectedModel}...
+                  Thinking with {activeDisplayId}...
                 </span>
               </div>
             </div>

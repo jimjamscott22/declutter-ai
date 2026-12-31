@@ -13,8 +13,8 @@ import {
   Wand2
 } from 'lucide-react';
 import { SAMPLE_ROOMS } from '../data/sampleRooms';
-import { DEFAULT_GEMINI_MODEL, getGeminiModelOption } from '../data/models';
-import { GeminiModelId, SampleRoom } from '../types';
+import { DEFAULT_GEMINI_MODEL, formatActiveModelLabel, getAIModelOption } from '../data/models';
+import { AIModelId, SampleRoom } from '../types';
 import { fileToBase64, urlToBase64 } from '../utils/imageUtils';
 import { useCamera } from '../hooks/useCamera';
 
@@ -30,7 +30,8 @@ interface RoomUploaderProps {
   }) => Promise<void>;
   isAnalyzing: boolean;
   analysisStep: string;
-  selectedModel?: GeminiModelId;
+  selectedModel?: AIModelId;
+  localModelName?: string;
 }
 
 export const RoomUploader: React.FC<RoomUploaderProps> = ({
@@ -38,8 +39,10 @@ export const RoomUploader: React.FC<RoomUploaderProps> = ({
   isAnalyzing,
   analysisStep,
   selectedModel = DEFAULT_GEMINI_MODEL,
+  localModelName,
 }) => {
-  const activeModel = getGeminiModelOption(selectedModel);
+  const activeModel = getAIModelOption(selectedModel);
+  const activeModelLabel = formatActiveModelLabel(selectedModel, localModelName);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedSample, setSelectedSample] = useState<SampleRoom | null>(null);
@@ -139,13 +142,13 @@ export const RoomUploader: React.FC<RoomUploaderProps> = ({
       <div className="text-center mb-8">
         <div className="inline-flex items-center gap-2 rounded-full bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 px-3.5 py-1 text-xs font-semibold text-teal-700 dark:text-teal-300 mb-3 shadow-xs">
           <Wand2 className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-          <span>Powered by {activeModel.fullName} Spatial Intelligence</span>
+          <span>Powered by {activeModelLabel} Spatial Intelligence</span>
         </div>
         <h1 className="text-3xl font-extrabold tracking-tight text-stone-900 dark:text-white sm:text-4xl md:text-5xl">
           Turn Room Chaos Into Calm Sanctuary
         </h1>
         <p className="mx-auto mt-3 max-w-2xl text-base text-stone-600 dark:text-stone-300 sm:text-lg">
-          Upload a photo of your desk, living room, wardrobe, or counter. {activeModel.fullName} pinpoints clutter hotspots, calculates calmness friction, and generates your custom decluttering action plan.
+          Upload a photo of your desk, living room, wardrobe, or counter. {activeModelLabel} pinpoints clutter hotspots, calculates calmness friction, and generates your custom decluttering action plan.
         </p>
       </div>
 
@@ -404,7 +407,7 @@ export const RoomUploader: React.FC<RoomUploaderProps> = ({
                 {isAnalyzing ? (
                   <>
                     <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                    <span>{analysisStep || `Analyzing Room with ${activeModel.fullName}...`}</span>
+                    <span>{analysisStep || `Analyzing Room with ${activeModelLabel}...`}</span>
                   </>
                 ) : (
                   <>

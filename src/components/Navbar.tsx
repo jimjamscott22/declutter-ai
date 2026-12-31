@@ -1,7 +1,7 @@
 import React from 'react';
 import { Sparkles, Timer, Zap, PlusCircle, CheckCircle2 } from 'lucide-react';
-import { GeminiModelId } from '../types';
-import { getGeminiModelOption } from '../data/models';
+import { AIModelId, LocalModelNames, LocalProviderId } from '../types';
+import { formatActiveModelLabel, isLocalProviderModel } from '../data/models';
 import { GeminiModelSwitcher } from './GeminiModelSwitcher';
 
 interface NavbarProps {
@@ -11,8 +11,10 @@ interface NavbarProps {
   hasActiveRoom: boolean;
   completedTasksCount: number;
   totalTasksCount: number;
-  selectedModel: GeminiModelId;
-  onSelectModel: (model: GeminiModelId) => void;
+  selectedModel: AIModelId;
+  onSelectModel: (model: AIModelId) => void;
+  localModelNames: LocalModelNames;
+  onChangeLocalModelName: (provider: LocalProviderId, modelName: string) => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -24,8 +26,13 @@ export const Navbar: React.FC<NavbarProps> = ({
   totalTasksCount,
   selectedModel,
   onSelectModel,
+  localModelNames,
+  onChangeLocalModelName,
 }) => {
-  const activeModel = getGeminiModelOption(selectedModel);
+  const activeLocalName = isLocalProviderModel(selectedModel)
+    ? localModelNames[selectedModel]
+    : undefined;
+  const activeModelLabel = formatActiveModelLabel(selectedModel, activeLocalName);
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-stone-200/80 bg-stone-50/90 backdrop-blur-md dark:border-stone-800 dark:bg-stone-950/90 transition-colors">
@@ -40,8 +47,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span className="text-lg font-bold tracking-tight text-stone-900 dark:text-stone-100">
                 Declutter<span className="text-teal-600 dark:text-teal-400">AI</span>
               </span>
-              <span className="hidden sm:inline-flex items-center rounded-full bg-teal-100 dark:bg-teal-900/40 px-2 py-0.5 text-xs font-medium text-teal-800 dark:text-teal-300">
-                {activeModel.fullName}
+              <span className="hidden sm:inline-flex items-center rounded-full bg-teal-100 dark:bg-teal-900/40 px-2 py-0.5 text-xs font-medium text-teal-800 dark:text-teal-300 max-w-[200px] truncate">
+                {activeModelLabel}
               </span>
             </div>
             <p className="hidden text-xs text-stone-500 dark:text-stone-400 md:block">
@@ -63,12 +70,14 @@ export const Navbar: React.FC<NavbarProps> = ({
           <GeminiModelSwitcher
             selectedModel={selectedModel}
             onSelectModel={onSelectModel}
+            localModelNames={localModelNames}
+            onChangeLocalModelName={onChangeLocalModelName}
           />
 
           <button
             onClick={onOpenQuickTriage}
             className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/80 px-2.5 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-900/40"
-            title={`Instant Keep vs Toss Decision using ${activeModel.fullName}`}
+            title={`Instant Keep vs Toss Decision using ${activeModelLabel}`}
           >
             <Zap className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
             <span className="hidden sm:inline">Speed</span> Triage

@@ -1,18 +1,20 @@
 import React, { useState } from 'react';
 import { Zap, X, ArrowRight, Sparkles, CheckCircle2 } from 'lucide-react';
-import { GeminiModelId } from '../types';
-import { DEFAULT_GEMINI_MODEL, getGeminiModelOption } from '../data/models';
+import { AIModelId } from '../types';
+import { DEFAULT_GEMINI_MODEL, formatActiveModelLabel } from '../data/models';
 
 interface QuickTriageModalProps {
   isOpen: boolean;
   onClose: () => void;
-  selectedModel?: GeminiModelId;
+  selectedModel?: AIModelId;
+  localModelName?: string;
 }
 
 export const QuickTriageModal: React.FC<QuickTriageModalProps> = ({
   isOpen,
   onClose,
   selectedModel = DEFAULT_GEMINI_MODEL,
+  localModelName,
 }) => {
   const [itemDescription, setItemDescription] = useState<string>('');
   const [frequency, setFrequency] = useState<string>("Haven't used in 1+ years");
@@ -22,7 +24,7 @@ export const QuickTriageModal: React.FC<QuickTriageModalProps> = ({
 
   if (!isOpen) return null;
 
-  const activeModel = getGeminiModelOption(selectedModel);
+  const activeModelLabel = formatActiveModelLabel(selectedModel, localModelName);
 
   const handleEvaluate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,10 +42,14 @@ export const QuickTriageModal: React.FC<QuickTriageModalProps> = ({
           frequencyOfUse: frequency,
           emotionalAttachment: emotional,
           model: selectedModel,
+          ...(localModelName?.trim() ? { localModelName: localModelName.trim() } : {}),
         }),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || `Server responded with ${response.status}`);
+      }
       setVerdict(data.verdict || 'Verdict could not be generated.');
     } catch (err: any) {
       setVerdict(`Could not connect to triage engine: ${err.message}`);
@@ -65,7 +71,7 @@ export const QuickTriageModal: React.FC<QuickTriageModalProps> = ({
                 10-Second Keep vs. Toss Triage
               </h3>
               <p className="text-[11px] text-stone-500">
-                Powered by {activeModel.fullName}
+                Powered by {activeModelLabel}
               </p>
             </div>
           </div>
