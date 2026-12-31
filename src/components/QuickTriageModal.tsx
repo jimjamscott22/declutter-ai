@@ -1,12 +1,19 @@
 import React, { useState } from 'react';
 import { Zap, X, ArrowRight, Sparkles, CheckCircle2 } from 'lucide-react';
+import { GeminiModelId } from '../types';
+import { DEFAULT_GEMINI_MODEL, getGeminiModelOption } from '../data/models';
 
 interface QuickTriageModalProps {
   isOpen: boolean;
   onClose: () => void;
+  selectedModel?: GeminiModelId;
 }
 
-export const QuickTriageModal: React.FC<QuickTriageModalProps> = ({ isOpen, onClose }) => {
+export const QuickTriageModal: React.FC<QuickTriageModalProps> = ({
+  isOpen,
+  onClose,
+  selectedModel = DEFAULT_GEMINI_MODEL,
+}) => {
   const [itemDescription, setItemDescription] = useState<string>('');
   const [frequency, setFrequency] = useState<string>("Haven't used in 1+ years");
   const [emotional, setEmotional] = useState<string>('Low / Neutral');
@@ -14,6 +21,8 @@ export const QuickTriageModal: React.FC<QuickTriageModalProps> = ({ isOpen, onCl
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
   if (!isOpen) return null;
+
+  const activeModel = getGeminiModelOption(selectedModel);
 
   const handleEvaluate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,6 +39,7 @@ export const QuickTriageModal: React.FC<QuickTriageModalProps> = ({ isOpen, onCl
           itemDescription,
           frequencyOfUse: frequency,
           emotionalAttachment: emotional,
+          model: selectedModel,
         }),
       });
 
@@ -55,7 +65,7 @@ export const QuickTriageModal: React.FC<QuickTriageModalProps> = ({ isOpen, onCl
                 10-Second Keep vs. Toss Triage
               </h3>
               <p className="text-[11px] text-stone-500">
-                Powered by Gemini 3.1 Flash-Lite
+                Powered by {activeModel.fullName}
               </p>
             </div>
           </div>

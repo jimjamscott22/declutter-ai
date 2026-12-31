@@ -51,15 +51,23 @@ The frontend is a React single-page application. An Express server handles Gemin
 
 ### AI assistants and productivity tools
 
-| Assistant/tool | Purpose | Model configured in source |
-| --- | --- | --- |
-| Space Architect | Spatial layout, zoning, furniture, and storage advice | `gemini-3.5-flash` |
-| Mindful Declutter Coach | Encouraging guidance, sentimental-item decisions, and habits | `gemini-3.5-flash` |
-| Sprint Triage assistant | Fast, concise organizing advice | `gemini-3.1-flash-lite` |
-| Quick item triage | A keep/donate/recycle/relocate recommendation for an item | `gemini-3.1-flash-lite` |
-| Sprint timer | Start, pause, and reset 5-, 10-, 15-, or 25-minute sessions | No AI request |
+Use the **Gemini model switcher** in the top bar (to the left of **Speed Triage**) to choose between three free personal-account Gemini models:
 
-Room analysis uses `gemini-3.5-flash`. Some existing UI text and comments mention Gemini 3.1 Pro or automatic model fallback; those labels do not match the implemented backend behavior. No automatic retry with a different model is implemented.
+| Switcher label | Model ID | Best for |
+| --- | --- | --- |
+| **Hydrogen** (default) | `gemini-4-hydrogen` | Most recent free-tier model for room vision & detailed planning |
+| **Helium** | `gemini-helium` | Balanced, fast Flash model for everyday organizing & chat |
+| **Flash 3.5-Lite** | `gemini-3.5-flash-lite` | Ultra-lightweight model for rapid item triage & quick tips |
+
+Your selected model applies across room photo analysis (`/api/analyze-room`), multi-role chat (`/api/chat`), and Speed Triage (`/api/quick-triage`), and is validated against the free-tier allowlist on the server.
+
+| Assistant/tool | Purpose |
+| --- | --- |
+| Space Architect | Spatial layout, zoning, furniture, and storage advice |
+| Mindful Declutter Coach | Encouraging guidance, sentimental-item decisions, and habits |
+| Sprint Triage assistant | Fast, concise organizing advice |
+| Quick item triage | A keep/donate/recycle/relocate recommendation for an item |
+| Sprint timer | Start, pause, and reset 5-, 10-, 15-, or 25-minute sessions (no AI request) |
 
 AI scores, locations, estimates, and recommendations are approximate advice, not measurements or professional safety assessments. Review disposal and furniture-placement suggestions before acting on them.
 
@@ -140,7 +148,7 @@ The response should include `status`, `hasApiKey`, and `timestamp`. `hasApiKey: 
 | `NODE_ENV` | Development behavior unless exactly `production` | Selects Vite middleware or static serving from `dist/`. |
 | `DISABLE_HMR` | HMR enabled unless exactly `true` | Disables Vite hot-module replacement and file watching when set to `true`. |
 
-Model names are hardcoded, not environment-configurable. To change them, review `server.ts`, the role mapping in `src/components/DeclutterChatbot.tsx`, and the model types in `src/types/index.ts`. Keep user-facing labels consistent with the actual requests.
+The supported free-tier Gemini models (`gemini-4-hydrogen`, `gemini-helium`, and `gemini-3.5-flash-lite`) are configured in `src/data/models.ts` and validated by an allowlist in `server.ts`. Users can switch between them at runtime from the top bar.
 
 The server defaults to loopback (`127.0.0.1`), so direct connections from other machines are disabled. Setting `HOST=0.0.0.0` exposes it on all IPv4 interfaces, subject to firewall rules. This includes unauthenticated AI endpoints; do not expose a development instance with a paid API key to an untrusted network.
 
@@ -340,6 +348,7 @@ Do not upload sensitive photos or personal information without considering the A
 
 | Data | Current behavior |
 | --- | --- |
+| Selected Gemini model | Persisted in `localStorage` under `declutter_selected_model` (defaults to `gemini-4-hydrogen`). |
 | Completed task IDs | Persisted in `localStorage` under `declutter_completed_tasks`; not scoped to a room or analysis. |
 | Photo and active analysis | React memory only; lost on reload. |
 | Chat history | React memory only; closing chat or starting a new scan does not reset it. |

@@ -57,7 +57,17 @@ export interface RoomAnalysisResult {
 
 export type ChatRole = 'architect' | 'coach' | 'sprint';
 
-export type ChatModel = 'gemini-3.5-flash' | 'gemini-3.1-flash-lite' | 'gemini-3.8-flash' | 'gemini-3.1-pro-preview';
+export type GeminiModelId = 'gemini-4-hydrogen' | 'gemini-helium' | 'gemini-3.5-flash-lite';
+
+export interface GeminiModelOption {
+  id: GeminiModelId;
+  name: string;
+  fullName: string;
+  badge: string;
+  description: string;
+}
+
+export type ChatModel = GeminiModelId;
 
 export interface ChatMessage {
   id: string;

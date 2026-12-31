@@ -25,6 +25,26 @@ const ai = new GoogleGenAI({
   },
 });
 
+const ALLOWED_MODELS = new Set([
+  'gemini-4-hydrogen',
+  'gemini-helium',
+  'gemini-3.5-flash-lite',
+]);
+const DEFAULT_MODEL = 'gemini-4-hydrogen';
+
+const MODEL_LABELS: Record<string, string> = {
+  'gemini-4-hydrogen': 'Gemini 4 Hydrogen',
+  'gemini-helium': 'Gemini Helium',
+  'gemini-3.5-flash-lite': 'Gemini 3.5 Flash-Lite',
+};
+
+function resolveModel(requestedModel: unknown, fallback = DEFAULT_MODEL): string {
+  if (typeof requestedModel === 'string' && ALLOWED_MODELS.has(requestedModel)) {
+    return requestedModel;
+  }
+  return fallback;
+}
+
 // Health check endpoint
 app.get('/api/health', (_req: Request, res: Response) => {
   res.json({
@@ -34,10 +54,10 @@ app.get('/api/health', (_req: Request, res: Response) => {
   });
 });
 
-// Image Analysis with gemini-3.1-pro-preview
+// Image Analysis with selected free-tier Gemini model
 app.post('/api/analyze-room', async (req: Request, res: Response) => {
   try {
-    const { imageBase64, mimeType = 'image/jpeg', roomType, priority, goal } = req.body;
+    const { imageBase64, mimeType = 'image/jpeg', roomType, priority, goal, model } = req.body;
 
     if (!imageBase64) {
       return res.status(400).json({ error: 'imageBase64 is required.' });
@@ -190,8 +210,7 @@ You provide structured, warm, highly tactical, and non-judgmental room organizat
       },
     ];
 
-    // Using gemini-3.5-flash for free-tier compatible high-fidelity multimodal room analysis
-    const modelUsed = 'gemini-3.5-flash';
+    const modelUsed = resolveModel(model);
     const response = await ai.models.generateContent({
       model: modelUsed,
       contents: requestContents,
@@ -215,10 +234,7 @@ You provide structured, warm, highly tactical, and non-judgmental room organizat
 });
 
 // Multi-turn Gemini Chat with Role System Instructions
-// Supports:
-// - gemini-3.5-flash for complex spatial layout tasks (architect role)
-// - gemini-3.5-flash for general declutter coaching (coach role)
-// - gemini-3.1-flash-lite for rapid triage & speed tips (sprint role)
+// Supports user-selected free-tier models: gemini-4-hydrogen, gemini-helium, gemini-3.5-flash-lite
 app.post('/api/chat', async (req: Request, res: Response) => {
   try {
     const {
@@ -234,31 +250,26 @@ app.post('/api/chat', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Messages array is required.' });
     }
 
-    // Determine model based on task complexity or explicit request
-    let selectedModel = model;
-    if (!selectedModel) {
-      if (role === 'sprint') {
-        selectedModel = 'gemini-3.1-flash-lite'; // Fast, snappy triage & quick tips
-      } else {
-        selectedModel = 'gemini-3.5-flash'; // High-performance general & architectural tasks
-      }
-    }
+    // Resolve against the free-tier allowlist
+    const fallbackModel = role === 'sprint' ? 'gemini-3.5-flash-lite' : DEFAULT_MODEL;
+    const selectedModel = resolveModel(model, fallbackModel);
+    const modelLabel = MODEL_LABELS[selectedModel] || selectedModel;
 
     // Role-specific System Instructions
     let systemInstruction = '';
     if (role === 'architect') {
-      systemInstruction = `You are the Master Space Architect, powered by Gemini 3.5 Flash. 
+      systemInstruction = `You are the Master Space Architect, powered by ${modelLabel}. 
 Your specialty is deep spatial reasoning, structural organization, furniture layout optimization, storage dimensioning, and solving complex architectural clutter dilemmas.
 You give precise, ergonomic, high-efficiency recommendations with clear zoning principles, spatial measurements, and clever vertical utilization.
 ${roomContext ? `Current Room Context: Type: ${roomContext.roomType}, Clutter Score: ${roomContext.clutterScore}/100, Summary: ${roomContext.roomSummary}` : ''}`;
-    } else if (role === 'sprint' || selectedModel === 'gemini-3.1-flash-lite') {
-      systemInstruction = `You are the 5-Minute Sprint Organizer, powered by Gemini 3.1 Flash-Lite.
+    } else if (role === 'sprint') {
+      systemInstruction = `You are the 5-Minute Sprint Organizer, powered by ${modelLabel}.
 Your specialty is rapid-fire, high-energy, actionable advice for organizing right now.
 Provide punchy answers, rapid keep-or-toss triage rules, 3-minute blitz routines, and immediate answers without fluff or excessive preamble.
 ${roomContext ? `Current Room Context: ${roomContext.roomType} (Clutter Score ${roomContext.clutterScore}/100)` : ''}`;
     } else {
       // General Coach
-      systemInstruction = `You are the Mindful Declutter Coach, powered by Gemini 3.5 Flash.
+      systemInstruction = `You are the Mindful Declutter Coach, powered by ${modelLabel}.
 Your specialty is holistic home organization, compassionate decluttering coaching, the KonMari method, letting go of sentimental items, and establishing gentle, lasting habits.
 Provide encouraging, structured, step-by-step guidance that feels achievable, warm, and uplifting.
 ${roomContext ? `Current Room Context: Type: ${roomContext.roomType}, Clutter Score: ${roomContext.clutterScore}/100, Summary: ${roomContext.roomSummary}` : ''}`;
@@ -320,13 +331,14 @@ ${roomContext ? `Current Room Context: Type: ${roomContext.roomType}, Clutter Sc
   }
 });
 
-// Rapid 1-question Triage endpoint using gemini-3.1-flash-lite
+// Rapid 1-question Triage endpoint using selected free-tier Gemini model
 app.post('/api/quick-triage', async (req: Request, res: Response) => {
   try {
-    const { itemDescription, itemAge, frequencyOfUse, emotionalAttachment } = req.body;
+    const { itemDescription, itemAge, frequencyOfUse, emotionalAttachment, model } = req.body;
+    const modelUsed = resolveModel(model, 'gemini-3.5-flash-lite');
 
     const response = await ai.models.generateContent({
-      model: 'gemini-3.1-flash-lite',
+      model: modelUsed,
       contents: `Quick declutter triage verdict for item: "${itemDescription}".
 Details: Last used: ${frequencyOfUse || 'Unknown'}, Age: ${itemAge || 'Unknown'}, Emotional attachment: ${emotionalAttachment || 'Low/Medium'}.
 Give:
@@ -340,6 +352,7 @@ Give:
 
     return res.json({
       verdict: response.text || 'Keep if it brings daily utility or genuine joy; otherwise donate.',
+      modelUsed,
     });
   } catch (err: any) {
     console.error('Error in /api/quick-triage:', err);

@@ -1,5 +1,8 @@
 import React from 'react';
 import { Sparkles, Timer, Zap, PlusCircle, CheckCircle2 } from 'lucide-react';
+import { GeminiModelId } from '../types';
+import { getGeminiModelOption } from '../data/models';
+import { GeminiModelSwitcher } from './GeminiModelSwitcher';
 
 interface NavbarProps {
   onNewScan: () => void;
@@ -8,6 +11,8 @@ interface NavbarProps {
   hasActiveRoom: boolean;
   completedTasksCount: number;
   totalTasksCount: number;
+  selectedModel: GeminiModelId;
+  onSelectModel: (model: GeminiModelId) => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -17,7 +22,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   hasActiveRoom,
   completedTasksCount,
   totalTasksCount,
+  selectedModel,
+  onSelectModel,
 }) => {
+  const activeModel = getGeminiModelOption(selectedModel);
+
   return (
     <header className="sticky top-0 z-40 w-full border-b border-stone-200/80 bg-stone-50/90 backdrop-blur-md dark:border-stone-800 dark:bg-stone-950/90 transition-colors">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
@@ -32,7 +41,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 Declutter<span className="text-teal-600 dark:text-teal-400">AI</span>
               </span>
               <span className="hidden sm:inline-flex items-center rounded-full bg-teal-100 dark:bg-teal-900/40 px-2 py-0.5 text-xs font-medium text-teal-800 dark:text-teal-300">
-                Gemini 3.5 Flash Vision
+                {activeModel.fullName}
               </span>
             </div>
             <p className="hidden text-xs text-stone-500 dark:text-stone-400 md:block">
@@ -51,10 +60,15 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Actions */}
         <div className="flex items-center gap-2 sm:gap-3">
+          <GeminiModelSwitcher
+            selectedModel={selectedModel}
+            onSelectModel={onSelectModel}
+          />
+
           <button
             onClick={onOpenQuickTriage}
             className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/80 px-2.5 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-900/40"
-            title="Instant Keep vs Toss Decision using Gemini Flash-Lite"
+            title={`Instant Keep vs Toss Decision using ${activeModel.fullName}`}
           >
             <Zap className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
             <span className="hidden sm:inline">Speed</span> Triage

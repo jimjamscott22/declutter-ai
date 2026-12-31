@@ -5,11 +5,30 @@ import { RoomAnalysisView } from './components/RoomAnalysisView';
 import { DeclutterChatbot } from './components/DeclutterChatbot';
 import { QuickTriageModal } from './components/QuickTriageModal';
 import { SprintTimerModal } from './components/SprintTimerModal';
-import { RoomAnalysisResult } from './types';
+import { GeminiModelId, RoomAnalysisResult } from './types';
 import { DEMO_ANALYSIS_PRESETS } from './data/sampleRooms';
-import { MessageSquare, AlertCircle, Sparkles, CheckCircle2 } from 'lucide-react';
+import {
+  DEFAULT_GEMINI_MODEL,
+  GEMINI_MODEL_STORAGE_KEY,
+  getGeminiModelOption,
+  isValidGeminiModel,
+} from './data/models';
+import { MessageSquare, AlertCircle } from 'lucide-react';
+
+function loadInitialModel(): GeminiModelId {
+  try {
+    const saved = localStorage.getItem(GEMINI_MODEL_STORAGE_KEY);
+    if (isValidGeminiModel(saved)) {
+      return saved;
+    }
+  } catch (e) {
+    console.warn('LocalStorage error:', e);
+  }
+  return DEFAULT_GEMINI_MODEL;
+}
 
 export default function App() {
+  const [selectedModel, setSelectedModel] = useState<GeminiModelId>(loadInitialModel);
   const [activeAnalysis, setActiveAnalysis] = useState<RoomAnalysisResult | null>(null);
   const [activeImageUrl, setActiveImageUrl] = useState<string | null>(null);
   const [activeImageBase64, setActiveImageBase64] = useState<string | null>(null);
@@ -23,6 +42,17 @@ export default function App() {
   const [isChatOpen, setIsChatOpen] = useState<boolean>(false);
   const [isTimerOpen, setIsTimerOpen] = useState<boolean>(false);
   const [isQuickTriageOpen, setIsQuickTriageOpen] = useState<boolean>(false);
+
+  const activeModelOption = getGeminiModelOption(selectedModel);
+
+  const handleSelectModel = (model: GeminiModelId) => {
+    setSelectedModel(model);
+    try {
+      localStorage.setItem(GEMINI_MODEL_STORAGE_KEY, model);
+    } catch (e) {
+      console.warn('LocalStorage error:', e);
+    }
+  };
 
   // Restore completed tasks from localStorage if available
   useEffect(() => {
@@ -64,7 +94,7 @@ export default function App() {
   }) => {
     setIsAnalyzing(true);
     setErrorMessage(null);
-    setAnalysisStep('Initiating Gemini 3.1 Pro image understanding engine...');
+    setAnalysisStep(`Initiating ${activeModelOption.fullName} image understanding engine...`);
 
     try {
       // Advance step indicator for smooth user feedback
@@ -85,6 +115,7 @@ export default function App() {
           roomType: payload.roomType,
           priority: payload.priority,
           goal: payload.goal,
+          model: selectedModel,
         }),
       });
 
@@ -115,10 +146,6 @@ export default function App() {
       setActiveImageUrl(payload.imageUrl);
       setActiveImageBase64(payload.imageBase64);
       setActiveImageMimeType(payload.mimeType);
-
-      if (data.quotaFallback) {
-        setErrorMessage('Room analyzed using Gemini 3.5 Flash (free tier). To use the flagship Gemini 3.1 Pro model without rate limits, select a paid API key in settings.');
-      }
     } catch (err: any) {
       console.error('Room analysis error:', err);
       // If a preset exists for this sample room, fall back smoothly
@@ -131,7 +158,9 @@ export default function App() {
       } else {
         const rawMsg = err.message || '';
         if (rawMsg.includes('429') || rawMsg.includes('quota') || rawMsg.includes('RESOURCE_EXHAUSTED')) {
-          setErrorMessage('Gemini 3.1 Pro free-tier quota is currently exhausted. The system is falling back to Gemini 3.5 Flash.');
+          setErrorMessage(
+            `${activeModelOption.fullName} free-tier quota is currently exhausted. Try switching to another Gemini model in the top bar.`
+          );
         } else {
           setErrorMessage(`Could not analyze room photo: ${rawMsg}. Please try again.`);
         }
@@ -162,6 +191,8 @@ export default function App() {
         hasActiveRoom={!!activeAnalysis}
         completedTasksCount={completedTasksCount}
         totalTasksCount={totalTasksCount}
+        selectedModel={selectedModel}
+        onSelectModel={handleSelectModel}
       />
 
       {errorMessage && (
@@ -187,6 +218,7 @@ export default function App() {
             onAnalyze={handleAnalyze}
             isAnalyzing={isAnalyzing}
             analysisStep={analysisStep}
+            selectedModel={selectedModel}
           />
         ) : (
           <RoomAnalysisView
@@ -222,12 +254,14 @@ export default function App() {
         roomContext={activeAnalysis}
         imageBase64={activeImageBase64}
         imageMimeType={activeImageMimeType}
+        selectedModel={selectedModel}
       />
 
       {/* Quick Triage Modal */}
       <QuickTriageModal
         isOpen={isQuickTriageOpen}
         onClose={() => setIsQuickTriageOpen(false)}
+        selectedModel={selectedModel}
       />
 
       {/* Sprint Timer Modal */}
@@ -240,7 +274,7 @@ export default function App() {
       <footer className="border-t border-stone-200/80 bg-white/60 py-6 text-center text-xs text-stone-500 dark:border-stone-800 dark:bg-stone-900/40">
         <div className="mx-auto max-w-7xl px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
           <p>
-            DeclutterAI • AI Room Organization Powered by Gemini 3.1 Pro &amp; Flash Models
+            DeclutterAI • AI Room Organization Powered by {activeModelOption.fullName}
           </p>
           <div className="flex items-center gap-4 text-[11px] text-stone-400">
             <span>Spatial Hotspot Mapping</span>

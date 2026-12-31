@@ -15,7 +15,8 @@ import {
   ChevronDown,
   Info
 } from 'lucide-react';
-import { ChatMessage, ChatModel, ChatRole, RoomAnalysisResult } from '../types';
+import { ChatMessage, ChatRole, GeminiModelId, RoomAnalysisResult } from '../types';
+import { DEFAULT_GEMINI_MODEL, getGeminiModelOption } from '../data/models';
 
 interface DeclutterChatbotProps {
   isOpen: boolean;
@@ -23,6 +24,7 @@ interface DeclutterChatbotProps {
   roomContext: RoomAnalysisResult | null;
   imageBase64: string | null;
   imageMimeType: string | null;
+  selectedModel?: GeminiModelId;
 }
 
 export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
@@ -31,6 +33,7 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
   roomContext,
   imageBase64,
   imageMimeType,
+  selectedModel = DEFAULT_GEMINI_MODEL,
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState<string>('');
@@ -40,19 +43,7 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-
-  // Model associated with each role
-  const getModelForRole = (role: ChatRole): ChatModel => {
-    switch (role) {
-      case 'architect':
-        return 'gemini-3.5-flash'; // High-performance spatial reasoning
-      case 'sprint':
-        return 'gemini-3.1-flash-lite'; // Fast triage and quick tasks
-      case 'coach':
-      default:
-        return 'gemini-3.5-flash'; // General coaching tasks
-    }
-  };
+  const activeModelOption = getGeminiModelOption(selectedModel);
 
   // Initial welcome message tailored to the current room
   useEffect(() => {
@@ -67,7 +58,7 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
           role: 'assistant',
           content: initialGreeting,
           timestamp: Date.now(),
-          modelUsed: getModelForRole(selectedRole),
+          modelUsed: selectedModel,
           roleUsed: selectedRole,
         },
       ]);
@@ -98,7 +89,7 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
     setIsLoading(true);
 
     try {
-      const activeModel = getModelForRole(selectedRole);
+      const activeModel = selectedModel;
 
       const response = await fetch('/api/chat', {
         method: 'POST',
@@ -144,9 +135,9 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
       const errorMessage: ChatMessage = {
         id: `err-${Date.now()}`,
         role: 'assistant',
-        content: `I ran into an issue connecting to Gemini: ${err.message}. Please try again or switch to another assistant role.`,
+        content: `I ran into an issue connecting to Gemini: ${err.message}. Please try again or switch to another Gemini model in the top bar.`,
         timestamp: Date.now(),
-        modelUsed: getModelForRole(selectedRole),
+        modelUsed: selectedModel,
         roleUsed: selectedRole,
       };
       setMessages([...newHistory, errorMessage]);
@@ -170,13 +161,13 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
         role: 'assistant',
         content: `Conversation reset. I am ready as your **${
           selectedRole === 'architect'
-            ? 'Master Space Architect (Gemini 3.5 Flash)'
+            ? `Master Space Architect (${activeModelOption.fullName})`
             : selectedRole === 'sprint'
-            ? '5-Minute Sprint Organizer (Gemini 3.1 Flash-Lite)'
-            : 'Mindful Declutter Coach (Gemini 3.5 Flash)'
+            ? `5-Minute Sprint Organizer (${activeModelOption.fullName})`
+            : `Mindful Declutter Coach (${activeModelOption.fullName})`
         }**. What would you like help with?`,
         timestamp: Date.now(),
-        modelUsed: getModelForRole(selectedRole),
+        modelUsed: selectedModel,
         roleUsed: selectedRole,
       },
     ]);
@@ -210,7 +201,7 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
                 DeclutterAI Multi-Role Chat
               </h3>
               <span className="rounded-md bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold text-stone-600 dark:bg-stone-800 dark:text-stone-300">
-                {getModelForRole(selectedRole)}
+                {selectedModel}
               </span>
             </div>
             <p className="text-[11px] text-stone-500 dark:text-stone-400">
@@ -248,10 +239,13 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
         </div>
       </div>
 
-      {/* Role / Model Switcher Bar */}
+      {/* Role Switcher Bar */}
       <div className="border-b border-stone-200/80 bg-stone-50/80 px-3 py-2 dark:border-stone-800 dark:bg-stone-950/50">
         <div className="flex items-center justify-between text-[11px] font-bold text-stone-500 dark:text-stone-400 mb-1.5">
-          <span>AI SPECIALIST PERSONA &amp; ENGINE:</span>
+          <span>AI SPECIALIST PERSONA:</span>
+          <span className="font-mono text-[10px] font-medium text-teal-700 dark:text-teal-400">
+            {activeModelOption.name}
+          </span>
         </div>
         <div className="grid grid-cols-3 gap-1.5">
           <button
@@ -266,7 +260,7 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
               <Building2 className="h-3 w-3" /> Space Architect
             </span>
             <span className={`text-[9px] ${selectedRole === 'architect' ? 'text-teal-100' : 'text-stone-400'}`}>
-              gemini-3.5-flash
+              Spatial layout
             </span>
           </button>
 
@@ -282,7 +276,7 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
               <Sparkles className="h-3 w-3" /> Mindful Coach
             </span>
             <span className={`text-[9px] ${selectedRole === 'coach' ? 'text-teal-100' : 'text-stone-400'}`}>
-              gemini-3.5-flash
+              Habits &amp; joy
             </span>
           </button>
 
@@ -298,7 +292,7 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
               <Zap className="h-3 w-3" /> Sprint Triage
             </span>
             <span className={`text-[9px] ${selectedRole === 'sprint' ? 'text-teal-100' : 'text-stone-400'}`}>
-              3.1-flash-lite
+              Rapid blitz
             </span>
           </button>
         </div>
@@ -365,7 +359,7 @@ export const DeclutterChatbot: React.FC<DeclutterChatbotProps> = ({
                 <div className="h-2 w-2 rounded-full bg-teal-500 animate-bounce [animation-delay:0.2s]" />
                 <div className="h-2 w-2 rounded-full bg-teal-500 animate-bounce [animation-delay:0.4s]" />
                 <span className="ml-1 text-[11px] font-medium text-stone-400">
-                  Thinking with {getModelForRole(selectedRole)}...
+                  Thinking with {selectedModel}...
                 </span>
               </div>
             </div>
